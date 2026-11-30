@@ -169,6 +169,103 @@ def calculate_rsi(closes, period=14):
 
 
 # ============================================================
+# EMA - USTEL HAREKETLI ORTALAMA
+# ============================================================
+
+def calculate_ema_series(values, period):
+    """SMA ile baslatilan standart EMA serisini hesaplar."""
+    try:
+        clean = [float(value) for value in values]
+        if len(clean) < period or period <= 0:
+            return []
+
+        multiplier = 2.0 / (period + 1.0)
+        seed = sum(clean[:period]) / period
+        result = [None] * (period - 1) + [seed]
+        previous = seed
+
+        for value in clean[period:]:
+            previous = (value * multiplier) + (previous * (1.0 - multiplier))
+            result.append(previous)
+
+        return result
+
+    except (TypeError, ValueError, OverflowError):
+        return []
+
+
+def calculate_ema(values, period):
+    """Tamamlanmis gunluk kapanislardan son EMA degerini dondurur."""
+    series = calculate_ema_series(values, period)
+    if not series or series[-1] is None:
+        return None
+    return round(float(series[-1]), 4)
+
+
+# ============================================================
+# MACD (12, 26, 9)
+# ============================================================
+
+def calculate_macd(closes):
+    """MACD, sinyal ve histogram degerlerini gunluk kapanislardan hesaplar."""
+    try:
+        values = [float(value) for value in closes]
+        ema12 = calculate_ema_series(values, 12)
+        ema26 = calculate_ema_series(values, 26)
+
+        if not ema12 or not ema26 or len(ema12) != len(ema26):
+            return {
+                "macd": None,
+                "macdSignal": None,
+                "macdHistogram": None,
+                "macdCross": None,
+            }
+
+        macd_values = []
+        for fast, slow in zip(ema12, ema26):
+            if fast is None or slow is None:
+                continue
+            macd_values.append(fast - slow)
+
+        signal_values = calculate_ema_series(macd_values, 9)
+        if not signal_values or signal_values[-1] is None:
+            return {
+                "macd": None,
+                "macdSignal": None,
+                "macdHistogram": None,
+                "macdCross": None,
+            }
+
+        current_macd = macd_values[-1]
+        current_signal = signal_values[-1]
+        histogram = current_macd - current_signal
+
+        cross = "YOK"
+        if len(macd_values) >= 2 and len(signal_values) >= 2:
+            previous_macd = macd_values[-2]
+            previous_signal = signal_values[-2]
+            if previous_macd <= previous_signal and current_macd > current_signal:
+                cross = "AL"
+            elif previous_macd >= previous_signal and current_macd < current_signal:
+                cross = "SAT"
+
+        return {
+            "macd": round(current_macd, 4),
+            "macdSignal": round(current_signal, 4),
+            "macdHistogram": round(histogram, 4),
+            "macdCross": cross,
+        }
+
+    except (TypeError, ValueError, OverflowError):
+        return {
+            "macd": None,
+            "macdSignal": None,
+            "macdHistogram": None,
+            "macdCross": None,
+        }
+
+
+# ============================================================
 # SEMBOLLERI OKU
 # ============================================================
 
@@ -841,8 +938,9 @@ def fetch_one(symbol):
             r = session.get(
                 url,
                 params={
-                    # 5 gunluk veri
-                    "range": "1mo",
+                    # EMA200 icin yeterli isinma verisi: iki yillik gunluk mum.
+                    # RSI, EMA ve MACD ayni Yahoo isteginden hesaplanir.
+                    "range": "2y",
 
                     # Gunluk veri.
                     # regularMarketPrice meta alanindan
@@ -982,6 +1080,12 @@ def fetch_one(symbol):
                 if candle[0] < today_istanbul
             ]
             rsi_value = calculate_rsi(completed_closes, period=14)
+
+            # EMA ve MACD de yalnizca tamamlanmis gunluk kapanislardan hesaplanir.
+            ema20_value = calculate_ema(completed_closes, 20)
+            ema50_value = calculate_ema(completed_closes, 50)
+            ema200_value = calculate_ema(completed_closes, 200)
+            macd_values = calculate_macd(completed_closes)
 
             # ------------------------------------------------
             # FIYAT
@@ -1179,10 +1283,18 @@ def fetch_one(symbol):
 
                 "changeValid": bool(change is not None),
 
-                # Gunluk tamamlanmis kapanislardan hesaplanan RSI(14).
+                # Gunluk tamamlanmis kapanislardan hesaplanan teknik gostergeler.
                 "rsi": rsi_value,
-
                 "rsi14": rsi_value,
+
+                "ema20": ema20_value,
+                "ema50": ema50_value,
+                "ema200": ema200_value,
+
+                "macd": macd_values["macd"],
+                "macdSignal": macd_values["macdSignal"],
+                "macdHistogram": macd_values["macdHistogram"],
+                "macdCross": macd_values["macdCross"],
             }
 
 
