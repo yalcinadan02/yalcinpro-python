@@ -133,6 +133,42 @@ def now_text():
 
 
 # ============================================================
+# RSI(14) - WILDER HESAPLAMASI
+# ============================================================
+
+def calculate_rsi(closes, period=14):
+    """Tamamlanmis gunluk kapanislardan Wilder RSI(14) hesaplar."""
+    try:
+        values = [float(value) for value in closes if value is not None]
+        if len(values) < period + 1:
+            return None
+
+        changes = [values[i] - values[i - 1] for i in range(1, len(values))]
+        gains = [max(change, 0.0) for change in changes]
+        losses = [max(-change, 0.0) for change in changes]
+
+        avg_gain = sum(gains[:period]) / period
+        avg_loss = sum(losses[:period]) / period
+
+        for index in range(period, len(changes)):
+            avg_gain = ((avg_gain * (period - 1)) + gains[index]) / period
+            avg_loss = ((avg_loss * (period - 1)) + losses[index]) / period
+
+        if avg_gain == 0 and avg_loss == 0:
+            return 50.0
+        if avg_loss == 0:
+            return 100.0
+        if avg_gain == 0:
+            return 0.0
+
+        relative_strength = avg_gain / avg_loss
+        return round(100.0 - (100.0 / (1.0 + relative_strength)), 2)
+
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+# ============================================================
 # SEMBOLLERI OKU
 # ============================================================
 
@@ -937,6 +973,16 @@ def fetch_one(symbol):
                 if close_float > 0:
                     candles.append((candle_date, close_float, adjusted_float))
 
+            # RSI(14): yalnizca tamamlanmis gunluk seans kapanislarini kullan.
+            # Devam eden bugunku mum RSI hesabina katilmaz.
+            today_istanbul = datetime.now(istanbul).date()
+            completed_closes = [
+                candle[1]
+                for candle in candles
+                if candle[0] < today_istanbul
+            ]
+            rsi_value = calculate_rsi(completed_closes, period=14)
+
             # ------------------------------------------------
             # FIYAT
             # ------------------------------------------------
@@ -1132,6 +1178,11 @@ def fetch_one(symbol):
                 "currency": "TRY",
 
                 "changeValid": bool(change is not None),
+
+                # Gunluk tamamlanmis kapanislardan hesaplanan RSI(14).
+                "rsi": rsi_value,
+
+                "rsi14": rsi_value,
             }
 
 
